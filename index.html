@@ -240,6 +240,12 @@
     @keyframes fadeUp { from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:translateY(0);} }
     @keyframes pulse  { 0%,100%{opacity:1;}50%{opacity:.4;} }
     @keyframes spin   { to{transform:rotate(360deg);} }
+    /* ── Champion celebration ── */
+    @keyframes champFall  { 0%{transform:translate3d(0,-10vh,0) rotate(0);} 100%{transform:translate3d(var(--dx),110vh,0) rotate(var(--rot));} }
+    @keyframes champPop   { 0%{opacity:0;transform:scale(.6);} 60%{opacity:1;transform:scale(1.06);} 100%{transform:scale(1);} }
+    @keyframes champShine { 0%,100%{filter:drop-shadow(0 0 10px rgba(255,200,60,.55));} 50%{filter:drop-shadow(0 0 26px rgba(255,200,60,.95));} }
+    .champ-confetti{ position:absolute; top:0; width:9px; height:15px; border-radius:2px; animation:champFall linear infinite; will-change:transform; }
+    @media (prefers-reduced-motion: reduce){ .champ-confetti{ display:none; } .champ-anim{ animation:none !important; } }
     .anim { animation:fadeUp .28s ease forwards; }
     .rg { color:#9A7B00; }
     .rs { color:#6E7276; }
@@ -3592,6 +3598,81 @@
 
     // ── Root ──────────────────────────────────────────────────────────────────────
 
+    // ── 2026 champion celebration ─────────────────────────────────────────────
+    // Full-screen on every visit until the 2027 season; one tap closes it.
+    const CHAMPION = { id:"mcmichael", season:2026, showUntil:"2027-03-01" };
+    function championActive() {
+      return new Date() < leagueTime(CHAMPION.showUntil, 0, 0);
+    }
+    function ChampionCelebration({ data, onClose }) {
+      const table  = standings(data.players, data.races);
+      const champ  = data.players.find(p => p.id === CHAMPION.id) || { name:"Mr. McMichael" };
+      const cRow   = table.find(p => p.id === CHAMPION.id);
+      const second = table.find(p => p.id !== CHAMPION.id);
+      const margin = cRow && second ? cRow.pts - second.pts : null;
+      const podium = table.slice(0, 3);
+      const colors = ["#f5c542","#ffffff","#e10600","#ff8000","#00d2be","#f5c542","#c0c0c0"];
+      const pieces = React.useMemo(() => Array.from({ length: 90 }, (_, i) => ({
+        left: Math.random() * 100, delay: -Math.random() * 6, dur: 4 + Math.random() * 4,
+        dx: (Math.random() - .5) * 160 + "px", rot: (Math.random() * 900 - 450) + "deg",
+        color: colors[i % colors.length], w: 6 + Math.random() * 6,
+      })), []);
+      useEffect(() => {
+        const onKey = e => { if (e.key === "Escape") onClose(); };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, []);
+      const medal = ["🥇","🥈","🥉"];
+      return (
+        <div role="dialog" aria-label={`${champ.name} — ${CHAMPION.season} champion`} onClick={onClose}
+          style={{ position:"fixed", inset:0, zIndex:2000, overflow:"hidden", cursor:"pointer",
+                   background:"radial-gradient(ellipse at 50% 35%, #3a2a00 0%, #120c00 55%, #000 100%)",
+                   display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+          {pieces.map((c, i) => (
+            <span key={i} className="champ-confetti" style={{ left:c.left+"%", width:c.w, background:c.color,
+              animationDuration:c.dur+"s", animationDelay:c.delay+"s", "--dx":c.dx, "--rot":c.rot }} />
+          ))}
+          <div className="champ-anim" style={{ position:"relative", zIndex:1, textAlign:"center", color:"#fff", maxWidth:520, width:"100%",
+               animation:"champPop .9s cubic-bezier(.2,.9,.3,1.2) both" }}>
+            <div className="champ-anim" style={{ fontSize:"clamp(84px, 24vw, 140px)", lineHeight:1, animation:"champShine 2.4s ease-in-out infinite" }}>🏆</div>
+            <div style={{ marginTop:14, fontFamily:"Syne,sans-serif", fontWeight:800, letterSpacing:".32em", fontSize:"clamp(11px, 3vw, 14px)", color:"#f5c542" }}>
+              {CHAMPION.season} FANTASY F1 CHAMPION
+            </div>
+            <div style={{ marginTop:8, fontFamily:"Syne,sans-serif", fontWeight:800, lineHeight:1.05,
+                          fontSize:"clamp(38px, 11vw, 68px)", background:"linear-gradient(180deg,#fff6d5 0%,#f5c542 55%,#b8860b 100%)",
+                          WebkitBackgroundClip:"text", backgroundClip:"text", color:"transparent" }}>
+              {champ.name}
+            </div>
+            <div style={{ marginTop:12, fontSize:"clamp(15px, 4vw, 19px)", fontWeight:600, color:"#fff" }}>
+              Congratulations! 🍾
+            </div>
+            {cRow && (
+              <div style={{ marginTop:6, fontSize:14, color:"rgba(255,255,255,.75)" }}>
+                {cRow.pts} points{margin != null && margin > 0 ? ` · won by ${margin} over ${second.name}` : ""}
+              </div>
+            )}
+            {podium.length === 3 && (
+              <div style={{ margin:"22px auto 0", maxWidth:330, padding:"12px 14px", borderRadius:12,
+                            background:"rgba(255,255,255,.07)", border:"1px solid rgba(245,197,66,.35)", textAlign:"left" }}>
+                {podium.map((p, i) => (
+                  <div key={p.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"5px 0",
+                                           fontSize:15, fontWeight: i === 0 ? 700 : 500, color: i === 0 ? "#f5c542" : "#fff" }}>
+                    <span>{medal[i]} {p.name}</span><span style={{ fontVariantNumeric:"tabular-nums" }}>{p.pts}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button onClick={e => { e.stopPropagation(); onClose(); }}
+              style={{ marginTop:24, padding:"12px 26px", borderRadius:999, border:"none", cursor:"pointer",
+                       background:"#f5c542", color:"#1a1200", fontWeight:800, letterSpacing:".12em", fontSize:13,
+                       fontFamily:"Syne,sans-serif", boxShadow:"0 6px 24px rgba(245,197,66,.4)" }}>
+              ENTER THE SITE →
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     function App() {
       const [data,      setData]      = useState(null);
       const [tab,       setTab]       = useState("standings");
@@ -3607,6 +3688,7 @@
       const [schedule,  setSchedule]  = useState(null);
       const toastTimer = useRef(null);
       const noticeBusyRef         = useRef(false);
+      const [showChamp, setShowChamp] = useState(() => championActive());
       // Re-render once a minute so time-based status (36-hour turns, free-for-all,
       // 2nd-pick window, locks) and the notice emails update while the app sits open.
       const [clockTick, setClockTick] = useState(0);
@@ -3826,6 +3908,7 @@
 
       return (
         <>
+          {showChamp && dbOk && <ChampionCelebration data={data} onClose={() => setShowChamp(false)} />}
           {pickerOpen && (
             <ThemePicker current={team.id} rotating={!themePref} onPick={chooseTheme} onClose={() => setPickerOpen(false)} />
           )}
