@@ -1081,6 +1081,37 @@
       }
     }
 
+    // Claim one notice email against the LIVE league doc before sending it, so two
+    // devices can never both send it (e.g. a phone waking up with stale data).
+    // Succeeds only if the person isn't already marked as emailed and nobody else
+    // claimed it in the last 5 minutes. Marking (or a failed send) clears the claim.
+    const CLAIM_MS = 5 * 60 * 1000;
+    async function claimNotice(raceId, field, pid) {
+      if (!DATA_OK || !db) return false;
+      const ref = db.collection("f1fantasy").doc("data");
+      const key = `${field}:${pid}`;
+      let won = false;
+      try {
+        await db.runTransaction(async tx => {
+          won = false;                                    // transactions can retry
+          const snap = await tx.get(ref);
+          if (!snap.exists) return;
+          const d = snap.data();
+          if (!Array.isArray(d.races) || !Array.isArray(d.players)) return;
+          const r = d.races.find(x => x.id === raceId);
+          if (!r || (r[field] || {})[pid]) return;        // already emailed
+          const claims = r._noticeClaims || {};
+          if (claims[key] && Date.now() - claims[key] < CLAIM_MS) return;   // someone else is on it
+          tx.set(ref, { ...d, races: d.races.map(x => x.id === raceId ? { ...x, _noticeClaims: { ...claims, [key]: Date.now() } } : x) });
+          won = true;
+        });
+      } catch (e) { console.error("claimNotice failed:", e); return false; }
+      return won;
+    }
+    function dropClaim(r, key) {
+      const c = { ...(r._noticeClaims || {}) }; delete c[key]; return c;
+    }
+
     // EmailJS rejects bursts (~1 request/second), so batches are paced.
     const EMAIL_GAP_MS = 1200;
     const sleep = ms => new Promise(res => setTimeout(res, ms));
@@ -3834,16 +3865,26 @@
         (async () => {
           try {
             const field = { ffa:"_ffaEmailed", second:"_secondEmailed", turn:"_turnEmailed", timeout:"_timeoutEmailed" };
-            const mark  = j => patchRace(next.id, r => ({ ...r, [field[j.kind]]: { ...(r[field[j.kind]] || {}), [j.p.id]: true } }));
+            const key   = j => `${field[j.kind]}:${j.p.id}`;
+            const mark  = j => patchRace(next.id, r => ({ ...r, [field[j.kind]]: { ...(r[field[j.kind]] || {}), [j.p.id]: true }, _noticeClaims: dropClaim(r, key(j)) }));
+            const release = j => patchRace(next.id, r => ({ ...r, _noticeClaims: dropClaim(r, key(j)) }));
+            const attempt = async j => {
+              if (!(await claimNotice(next.id, field[j.kind], j.p.id))) return "skip";   // sent/being sent elsewhere
+              if (await sendNotice(j, next)) { await mark(j); return "sent"; }
+              await release(j); return "failed";
+            };
             const failed = [];
-            for (let i = 0; i < jobs.length; i++) {
-              if (i > 0) await sleep(EMAIL_GAP_MS);
-              if (await sendNotice(jobs[i], next)) await mark(jobs[i]); else failed.push(jobs[i]);
+            let sentAny = false;
+            for (const j of jobs) {
+              if (sentAny) await sleep(EMAIL_GAP_MS);
+              const res = await attempt(j);
+              if (res !== "skip") sentAny = true;
+              if (res === "failed") failed.push(j);
             }
             // One retry pass after a pause (EmailJS rate limits clear quickly).
             for (const j of failed) {
               await sleep(4000);
-              if (await sendNotice(j, next)) await mark(j);
+              await attempt(j);
             }
           } finally {
             noticeBusyRef.current = false;
