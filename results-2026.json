@@ -1,7 +1,7 @@
 {
   "season": 2026,
   "source": "api.jolpi.ca (Jolpica-F1)",
-  "updatedAt": "2026-12-06T21:49:33.043Z",
+  "updatedAt": "2026-12-07T03:24:53.809Z",
   "races": {
     "1": {
       "round": 1,
@@ -4510,15 +4510,15 @@
         {
           "pos": 4,
           "classified": true,
-          "name": "Lando Norris",
-          "code": "NOR",
+          "name": "George Russell",
+          "code": "RUS",
           "status": "Finished"
         },
         {
           "pos": 5,
           "classified": true,
-          "name": "George Russell",
-          "code": "RUS",
+          "name": "Lando Norris",
+          "code": "NOR",
           "status": "Finished"
         },
         {
